@@ -277,7 +277,13 @@ def ms_to_dt(ms):
 
 
 def parse_iso(s):
-    return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    """兼容 Python 3.10：fromisoformat 只接受 3 位或 6 位小数秒，云端时间戳可能为 1~6 位。"""
+    text = str(s).strip().replace("Z", "+00:00")
+    m = re.match(r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})(?:\.(\d+))?((?:[+-]\d{2}:\d{2})?)$", text)
+    if m:
+        head, frac, tz = m.group(1), m.group(2) or "", m.group(3) or ""
+        text = head + ("." + (frac + "000000")[:6] if frac else "") + tz
+    return datetime.fromisoformat(text)
 
 
 def read_csv(client, doc_id, sheet_id, end_row, end_col):
@@ -562,7 +568,7 @@ def run(args=None):
         return result
 
     lease_sec = int(os.environ.get("SYNC_LEASE_SEC", "180"))
-    max_doc_ms = max(int(datetime.fromisoformat(d["last_modify_time"]).timestamp() * 1000) for d in docs)
+    max_doc_ms = max(int(parse_iso(d["last_modify_time"]).timestamp() * 1000) for d in docs)
     lease = has_recent_delivery(cloud, lease_sec, baseline, max_doc_ms)
     if lease and not args.force:
         result["action"] = "SKIP_RECENT_DELIVERY"
