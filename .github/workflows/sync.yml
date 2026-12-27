@@ -1,0 +1,46 @@
+name: 消防平台 · 腾讯文档定时同步
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: fire-tdoc-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: 采集增量并投递 api_inbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      WB_APP_KEY: ${{ secrets.WB_APP_KEY || 'calb_live_6225853f912c25b357c6b4420bcd9ec2' }}
+      WB_ACCESS_KEY: ${{ secrets.WB_ACCESS_KEY || 'wbpk_2qz57eaXSA6LuVVlUECJrJ_A5KvJut6K5hnIjxp7AfD27FuY5CkcWWy' }}
+      TDOC_OAUTH_ACCESS_TOKEN: ${{ secrets.TDOC_OAUTH_ACCESS_TOKEN }}
+      TDOC_REFRESH_TOKEN: ${{ secrets.TDOC_REFRESH_TOKEN }}
+      TDOC_OAUTH_TOKEN_URL: ${{ secrets.TDOC_OAUTH_TOKEN_URL }}
+      TDOC_OAUTH_CLIENT_ID: ${{ secrets.TDOC_OAUTH_CLIENT_ID }}
+      TDOC_OAUTH_CLIENT_SECRET: ${{ secrets.TDOC_OAUTH_CLIENT_SECRET }}
+      SYNC_LEASE_SEC: "180"
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 检查腾讯文档票据
+        run: |
+          if [ -z "$TDOC_OAUTH_ACCESS_TOKEN" ]; then
+            echo "::error::缺少 Secret TDOC_OAUTH_ACCESS_TOKEN。请在 Settings > Secrets and variables > Actions 添加腾讯文档 OAuth 票据后重试。"
+            exit 1
+          fi
+
+      - name: 执行增量采集与投递
+        run: python3 tdoc_sync_worker.py
