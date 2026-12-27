@@ -7,10 +7,11 @@
 必需环境变量：
   WB_APP_KEY        业务接口 key（calb_live_...）
   WB_ACCESS_KEY     发布访问头（x-wb-webapp-access-key: wbpk_...）
-  TDOC_OAUTH_ACCESS_TOKEN   腾讯文档 OAuth bearer token（云端运行必需）
+  TDOC_OAUTH_ACCESS_TOKEN   腾讯文档 OAuth access_token（云端运行必需）
 可选环境变量：
   WB_API_BASE       默认 https://fire-maint-log-17239.app.workbuddy.host/.cloud/database/rest/v1
   TDOC_API_BASE     默认 https://docs.qq.com
+  TDOC_OAUTH_OPEN_ID / TDOC_OAUTH_CLIENT_ID   官方 OpenAPI 三元组鉴权头（Access-Token/Client-Id/Open-Id）
   TDOC_OAUTH_TOKEN_URL / TDOC_OAUTH_CLIENT_ID / TDOC_OAUTH_CLIENT_SECRET  有 refresh_token 时自动续期
   TDOC_REFRESH_TOKEN
   SYNC_LEASE_SEC    多端投递租约秒数，默认 180
@@ -30,6 +31,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -120,25 +122,28 @@ class TDocClient:
         self.local_dir = os.path.dirname(local_py) if local_py else ""
 
     def refresh_token_if_needed(self):
-        """若提供 OAuth 刷新端点与凭据，先换取新的 access_token。"""
-        token_url = os.environ.get("TDOC_OAUTH_TOKEN_URL", "").strip()
+        """若提供 OAuth 刷新凭据，按腾讯文档开放平台 /oauth/v2/token 续期 access_token。"""
         refresh = os.environ.get("TDOC_REFRESH_TOKEN", "").strip()
         cid = os.environ.get("TDOC_OAUTH_CLIENT_ID", "").strip()
         secret = os.environ.get("TDOC_OAUTH_CLIENT_SECRET", "").strip()
-        if not (token_url and refresh and cid and secret):
+        if not (refresh and cid and secret):
             return
-        body = {
+        token_url = os.environ.get("TDOC_OAUTH_TOKEN_URL", "").strip() or (
+            self.api_base.rstrip("/") + "/oauth/v2/token")
+        query = urllib.parse.urlencode({
             "grant_type": "refresh_token",
             "refresh_token": refresh,
             "client_id": cid,
             "client_secret": secret,
-        }
+        })
         try:
-            res = http_json(token_url, payload=body, timeout=30)
+            res = http_json(token_url + "?" + query, timeout=30)
             if res.get("access_token"):
                 self.token = str(res["access_token"])
                 if res.get("refresh_token"):
                     os.environ["TDOC_REFRESH_TOKEN"] = str(res["refresh_token"])
+                if res.get("user_id"):
+                    os.environ["TDOC_OAUTH_OPEN_ID"] = str(res["user_id"])
                 log("OAuth access_token 已续期")
             else:
                 raise SyncError("OAuth 续期响应缺少 access_token: %s" % str(res)[:200])
@@ -161,7 +166,12 @@ class TDocClient:
         url = self.api_base + TDOC_PATHS[service]
         payload = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                    "params": {"name": tool, "arguments": arguments}}
-        resp = http_json(url, payload=payload, headers={"Authorization": "Bearer " + self.token})
+        headers = {"Authorization": "Bearer " + self.token}
+        cid = os.environ.get("TDOC_OAUTH_CLIENT_ID", "").strip()
+        oid = os.environ.get("TDOC_OAUTH_OPEN_ID", "").strip()
+        if cid and oid:
+            headers.update({"Access-Token": self.token, "Client-Id": cid, "Open-Id": oid})
+        resp = http_json(url, payload=payload, headers=headers)
         return unwrap_mcp(resp)
 
 

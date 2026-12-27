@@ -116,8 +116,8 @@ def main():
         raise SystemExit("缺少部署包: " + str(zip_path))
     zip_b64 = base64.b64encode(zip_path.read_bytes()).decode("ascii")
 
-    keys = ["TDOC_OAUTH_ACCESS_TOKEN", "TDOC_REFRESH_TOKEN", "TDOC_OAUTH_TOKEN_URL",
-            "TDOC_OAUTH_CLIENT_ID", "TDOC_OAUTH_CLIENT_SECRET",
+    keys = ["TDOC_OAUTH_ACCESS_TOKEN", "TDOC_OAUTH_OPEN_ID", "TDOC_REFRESH_TOKEN",
+            "TDOC_OAUTH_TOKEN_URL", "TDOC_OAUTH_CLIENT_ID", "TDOC_OAUTH_CLIENT_SECRET",
             "WB_APP_KEY", "WB_ACCESS_KEY", "WB_API_BASE"]
     variables = [{"Key": k, "Value": env[k]} for k in keys if env.get(k)]
     wb_defaults = {
@@ -162,7 +162,7 @@ def main():
         r = call_api(sid, skey, region, "CreateTrigger", trigger)
         print("CreateTrigger OK:", r.get("TriggerName"), r.get("TriggerDesc"))
     except RuntimeError as exc:
-        if "ResourceInUse" in str(exc) or "already exist" in str(exc).lower():
+        if "exist" in str(exc).lower() or "已经存在" in str(exc):
             print("触发器已存在:", trigger["TriggerDesc"])
         else:
             raise

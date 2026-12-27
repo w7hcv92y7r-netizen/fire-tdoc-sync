@@ -21,6 +21,7 @@ jobs:
       WB_APP_KEY: ${{ secrets.WB_APP_KEY || 'calb_live_6225853f912c25b357c6b4420bcd9ec2' }}
       WB_ACCESS_KEY: ${{ secrets.WB_ACCESS_KEY || 'wbpk_2qz57eaXSA6LuVVlUECJrJ_A5KvJut6K5hnIjxp7AfD27FuY5CkcWWy' }}
       TDOC_OAUTH_ACCESS_TOKEN: ${{ secrets.TDOC_OAUTH_ACCESS_TOKEN }}
+      TDOC_OAUTH_OPEN_ID: ${{ secrets.TDOC_OAUTH_OPEN_ID }}
       TDOC_REFRESH_TOKEN: ${{ secrets.TDOC_REFRESH_TOKEN }}
       TDOC_OAUTH_TOKEN_URL: ${{ secrets.TDOC_OAUTH_TOKEN_URL }}
       TDOC_OAUTH_CLIENT_ID: ${{ secrets.TDOC_OAUTH_CLIENT_ID }}
