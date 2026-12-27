@@ -20,7 +20,7 @@ zip -q -r ../fire-tdoc-sync-scf.zip main_handler.py tdoc_sync_worker.py
    - `WB_APP_KEY` = `calb_live_6225853f912c25b357c6b4420bcd9ec2`
    - `WB_ACCESS_KEY` = `wbpk_2qz57eaXSA6LuVVlUECJrJ_A5KvJut6K5hnIjxp7AfD27FuY5CkcWWy`
    - 如支持 OAuth 续期，再加 `TDOC_REFRESH_TOKEN` / `TDOC_OAUTH_TOKEN_URL` / `TDOC_OAUTH_CLIENT_ID` / `TDOC_OAUTH_CLIENT_SECRET`
-5. 触发管理 → 新建触发器 → 触发方式「定时触发」，cron 表达式 `0 */5 * * * *`（北京时间每 5 分钟），勾选「启用」。
+5. 触发管理 → 新建触发器 → 触发方式「定时触发」，cron 表达式 `0 */5 * * * * *`（SCF 为 7 位 cron：秒 分 时 日 月 周 年，北京时间每 5 分钟），勾选「启用」。
 6. 点击「测试」执行一次，查看日志中的 `[tdoc-sync]` 摘要，确认 `action` 为 `STOP_NO_WRITE` 或 `APPLIED`。
 
 ## 命令行部署（可选，需安装 tccli 并配置 SecretId/SecretKey）

@@ -38,7 +38,7 @@ tccli scf CreateTrigger \
   --FunctionName "$FUNC" \
   --TriggerName tdoc-5min \
   --Type timer \
-  --TriggerDesc '{"cron":"0 */5 * * * *"}' \
+  --TriggerDesc "0 */5 * * * * *" \
   --Enable open || echo "触发器已存在或创建失败，请在控制台触发管理确认 cron=0 */5 * * * *"
 
 echo "SCF 部署脚本执行完成，请在控制台确认函数与定时触发器状态。"
