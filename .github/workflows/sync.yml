@@ -2,7 +2,8 @@ name: 消防平台 · 腾讯文档定时同步
 
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    # 错峰到每小时第 2/7/12...57 分钟，避开整点与半点的高负载丢弃窗口
+    - cron: "2-57/5 * * * *"
   workflow_dispatch:
 
 concurrency:

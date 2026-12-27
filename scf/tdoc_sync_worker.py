@@ -277,7 +277,13 @@ def ms_to_dt(ms):
 
 
 def parse_iso(s):
-    return datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    """兼容 Python 3.10：fromisoformat 只接受 3 位或 6 位小数秒，云端时间戳可能为 1~6 位。"""
+    text = str(s).strip().replace("Z", "+00:00")
+    m = re.match(r"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2})(?:\.(\d+))?((?:[+-]\d{2}:\d{2})?)$", text)
+    if m:
+        head, frac, tz = m.group(1), m.group(2) or "", m.group(3) or ""
+        text = head + ("." + (frac + "000000")[:6] if frac else "") + tz
+    return datetime.fromisoformat(text)
 
 
 def read_csv(client, doc_id, sheet_id, end_row, end_col):
@@ -289,7 +295,9 @@ def read_csv(client, doc_id, sheet_id, end_row, end_col):
     csv_text = data.get("csv_data") or ""
     if not csv_text.strip():
         raise SyncError("读取表格为空: %s/%s" % (doc_id, sheet_id))
-    return list(csv.reader(io.StringIO(csv_text)))
+    # 腾讯文档单元格内可能含裸 \r，统一换行后再交给 csv，避免解析中断（norm 会把空白归一）
+    clean = csv_text.replace("\r\n", "\n").replace("\r", "\n")
+    return list(csv.reader(io.StringIO(clean, newline="")))
 
 
 def cell(row, idx):
@@ -460,7 +468,10 @@ def build_payload(client, cloud, changed_docs, force=False):
     # 维保测试记录：按 row_idx 与内容签名双重比对，兼容文档重排
     if force or "KezrzbPRYTcl" in changed_docs:
         doc_tests = parse_tests(read_csv(client, *SHEET_MAINT))
-        by_row = {r.get("row_idx"): r for r in cloud_tests if r.get("row_idx") is not None}
+        # 必须按 (sheet_id, row_idx) 匹配：不同月份工作表的同一行号不是同一条记录，
+        # 否则新增行会误复用旧月份 id 并覆盖原记录（如 12月 row23 覆盖 11月 T115）。
+        by_row = {(str(r.get("sheet_id") or ""), r.get("row_idx")): r
+                  for r in cloud_tests if r.get("row_idx") is not None}
         cloud_sigs = {test_signature(r) for r in cloud_tests}
         max_tid = max([int(m.group(1)) for r in cloud_tests
                        for m in [re.fullmatch(r"T(\d+)", str(r.get("test_id") or ""))] if m] or [0])
@@ -468,7 +479,7 @@ def build_payload(client, cloud, changed_docs, force=False):
             sig = test_signature(rec)
             if sig in cloud_sigs:
                 continue
-            old = by_row.get(idx)
+            old = by_row.get((SHEET_MAINT[1], idx))
             if old and test_signature(old) == sig:
                 continue
             tid = str(old.get("test_id") or "") if old else ""
@@ -562,7 +573,7 @@ def run(args=None):
         return result
 
     lease_sec = int(os.environ.get("SYNC_LEASE_SEC", "180"))
-    max_doc_ms = max(int(datetime.fromisoformat(d["last_modify_time"]).timestamp() * 1000) for d in docs)
+    max_doc_ms = max(int(parse_iso(d["last_modify_time"]).timestamp() * 1000) for d in docs)
     lease = has_recent_delivery(cloud, lease_sec, baseline, max_doc_ms)
     if lease and not args.force:
         result["action"] = "SKIP_RECENT_DELIVERY"
