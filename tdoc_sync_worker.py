@@ -150,7 +150,87 @@ class TDocClient:
         except Exception as exc:
             raise SyncError("OAuth 续期失败: %s" % exc)
 
+    def _rest_headers(self):
+        return {
+            "Access-Token": self.token,
+            "Client-Id": os.environ.get("TDOC_OAUTH_CLIENT_ID", "").strip(),
+            "Open-Id": os.environ.get("TDOC_OAUTH_OPEN_ID", "").strip(),
+        }
+
+    def _call_rest(self, service, tool, arguments):
+        """腾讯文档官方 OpenAPI（REST）实现，使用三元组鉴权头。"""
+        base = self.api_base.rstrip("/")
+        hdrs = self._rest_headers()
+        fid = str(arguments.get("file_id", ""))
+        if tool == "manage.folder_list":
+            res = http_json(base + "/openapi/drive/v2/folders", headers=hdrs)
+            if res.get("ret") not in (0, None):
+                raise SyncError("folder_list 失败: %s" % str(res)[:200])
+            items = []
+            for it in (res.get("data") or {}).get("list", []):
+                items.append({
+                    "id": str(it.get("ID", "")).split("$")[-1],
+                    "modify_time": int(float(it.get("lastModifyTime") or 0) * 1000),
+                })
+            return {"list": items}
+        if tool == "manage.query_file_info":
+            res = http_json(base + "/openapi/drive/v2/files/" + fid + "/metadata", headers=hdrs)
+            if res.get("ret") not in (0, None):
+                raise SyncError("query_file_info 失败: %s" % str(res)[:200])
+            d = res.get("data") or {}
+            return {
+                "last_modify_time": int(float(d.get("lastModifyTime") or 0) * 1000),
+                "last_modify_name": d.get("lastModifyName", ""),
+                "title": d.get("title", ""),
+            }
+        if tool == "sheet.get_sheet_info":
+            res = http_json(base + "/openapi/spreadsheet/v3/files/" + fid + "?concise=1", headers=hdrs)
+            return {"sheets": [
+                {"sheet_id": p.get("sheetId"), "sheet_name": p.get("title"),
+                 "row_count": p.get("rowCount", 0), "col_count": p.get("columnCount", 0)}
+                for p in res.get("properties", [])
+            ]}
+        if tool == "get_cell_data":
+            sid = str(arguments.get("sheet_id", ""))
+            sr = int(arguments.get("start_row", 0))
+            sc = int(arguments.get("start_col", 0))
+            er = int(arguments.get("end_row", 0))
+            ec = int(arguments.get("end_col", 0))
+            def col_letter(n):
+                s = ""
+                while True:
+                    s = chr(65 + n % 26) + s
+                    n = n // 26 - 1
+                    if n < 0:
+                        break
+                return s
+            rng = "%s%d:%s%d" % (col_letter(sc), sr + 1, col_letter(ec), er + 1)
+            url = "%s/openapi/spreadsheet/v3/files/%s/%s/%s" % (base, fid, sid, rng)
+            res = http_json(url, headers=hdrs)
+            if res.get("ret") not in (0, None) or res.get("code") not in (0, None):
+                raise SyncError("get_cell_data 失败: %s" % str(res)[:200])
+            gd = res.get("gridData") or (res.get("data") or {}).get("gridData") or {}
+            rows = []
+            for row in gd.get("rows", []):
+                vals = []
+                for v in row.get("values", []):
+                    cv = v.get("cellValue") or {}
+                    if "text" in cv:
+                        vals.append(cv.get("text") or "")
+                    elif "number" in cv:
+                        num = cv["number"]
+                        vals.append(str(int(num)) if isinstance(num, float) and num.is_integer() else str(num))
+                    else:
+                        vals.append("")
+                rows.append(vals)
+            buf = io.StringIO()
+            csv.writer(buf, lineterminator="\n").writerows(rows)
+            return {"csv_data": buf.getvalue()}
+        raise SyncError("REST 不支持的工具: %s.%s" % (service, tool))
+
     def call(self, service, tool, arguments):
+        if self.transport == "http":
+            return self._call_rest(service, tool, arguments)
         if self.transport == "local-cli":
             if not (self.local_py and os.path.isfile(self.local_py)):
                 raise SyncError("local-cli 模式缺少 tencentdocs.py")
